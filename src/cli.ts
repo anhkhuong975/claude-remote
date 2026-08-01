@@ -50,9 +50,13 @@ export function buildCli(): Command {
     .command('launch')
     .description('Sync the active workspace and drop into a live Claude Code session on the remote')
     .option('-y, --yes', 'skip the concurrent-session confirmation prompt', false)
+    .option(
+      '-f, --folder <name>',
+      'launch in this immediate subfolder of the workspace root (or "root"), skipping the interactive picker'
+    )
     .action(async (cmdOpts) => {
       const config = loadConfig(program.opts().config);
-      const code = await runLaunch(config, { skipConfirm: cmdOpts.yes });
+      const code = await runLaunch(config, { skipConfirm: cmdOpts.yes, folder: cmdOpts.folder });
       process.exitCode = code;
     });
 

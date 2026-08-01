@@ -1,9 +1,10 @@
 import { createInterface } from 'node:readline/promises';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { checkConnectivity, buildInteractiveLaunchArgs } from './ssh.js';
 import { ensureSession } from './sync.js';
-import { resolveWorkspaceLocal, resolveWorkspaceRemote, type Config } from './config.js';
+import { resolveWorkspaceLocal, resolveWorkspaceRemote, WORKSPACE_ENV_VAR, type Config } from './config.js';
 
 const WORKSPACE_SESSION_PREFIX = 'claude-remote-workspace-';
 
@@ -19,6 +20,106 @@ const WORKSPACE_SESSION_PREFIX = 'claude-remote-workspace-';
 export function sessionNameForWorkspace(workspaceLocal: string): string {
   const safe = workspaceLocal.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return `${WORKSPACE_SESSION_PREFIX}${safe}`;
+}
+
+/**
+ * Immediate (one-level-deep, non-recursive) non-hidden subdirectories of
+ * the resolved workspace root, sorted alphabetically. This is the
+ * candidate list `resolveLaunchFolder` validates `--folder` against and
+ * `promptLaunchFolder` displays — it deliberately doesn't look for git
+ * repos or any other marker, since the workspace root here can itself be
+ * an org-level folder (e.g. `Deepsel/`) containing many repos, and one
+ * level is what was asked for.
+ */
+export function listSubfolders(workspaceLocal: string): string[] {
+  let entries;
+  try {
+    entries = readdirSync(workspaceLocal, { withFileTypes: true });
+  } catch (err) {
+    throw new Error(`Workspace directory not found: ${workspaceLocal}\n${(err as Error).message}`);
+  }
+  return entries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
+    .map((entry) => entry.name)
+    .sort();
+}
+
+/**
+ * tmux session names are otherwise a single fixed value from
+ * config.tmux.sessionName, shared by every launch regardless of
+ * workspace — `tmux new-session -A` attaches to whatever session already
+ * exists under that name, and attaching never re-runs the `cd` baked into
+ * the session's first creation. Suffixing the name per picked folder
+ * gives each folder its own session, so switching folders across launches
+ * always lands in a freshly-`cd`'d session instead of getting stuck in
+ * whichever folder was picked first. Root (`folder === null`) keeps the
+ * exact configured name unchanged, so anyone not using this feature sees
+ * no behavior change.
+ */
+export function tmuxSessionName(baseName: string, folder: string | null): string {
+  if (!folder) return baseName;
+  const safe = folder.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return `${baseName}-${safe}`;
+}
+
+/**
+ * Interactive picker shown by resolveLaunchFolder when no --folder flag,
+ * no CLAUDE_REMOTE_WORKSPACE override, and no --yes skip apply. Loops on
+ * invalid input instead of aborting (unlike confirmNoConcurrentClaudeSession,
+ * where a bad answer is a deliberate abort) — a typo here shouldn't cost
+ * the user the whole launch attempt.
+ */
+export async function promptLaunchFolder(workspaceLocal: string, subfolders: string[]): Promise<string | null> {
+  console.log('\nWhich folder should Claude Code launch in?');
+  console.log(`  0) root (${workspaceLocal})`);
+  subfolders.forEach((name, i) => console.log(`  ${i + 1}) ${name}`));
+
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    for (;;) {
+      const answer = (await rl.question('Select [0]: ')).trim();
+      if (answer === '') return null;
+
+      const index = Number(answer);
+      if (Number.isInteger(index) && index === 0) return null;
+      if (Number.isInteger(index) && index >= 1 && index <= subfolders.length) {
+        return subfolders[index - 1];
+      }
+
+      console.log(`Invalid choice: '${answer}'. Enter a number from 0 to ${subfolders.length}.`);
+    }
+  } finally {
+    rl.close();
+  }
+}
+
+/**
+ * Applies the launch folder picker's trigger-condition precedence (see
+ * "Trigger conditions" in docs/superpowers/specs/2026-08-01-launch-folder-picker-design.md):
+ * an explicit --folder always wins; otherwise an active CLAUDE_REMOTE_WORKSPACE
+ * override or --yes both mean "don't prompt, use root" (scripted/non-interactive
+ * intent); with nothing to choose from, there's nothing to prompt either;
+ * only the remaining interactive case actually shows promptLaunchFolder.
+ */
+export async function resolveLaunchFolder(
+  workspaceLocal: string,
+  opts: { folderFlag?: string; skipConfirm: boolean }
+): Promise<string | null> {
+  const subfolders = listSubfolders(workspaceLocal);
+
+  if (opts.folderFlag !== undefined) {
+    if (opts.folderFlag === 'root') return null;
+    if (subfolders.includes(opts.folderFlag)) return opts.folderFlag;
+    const choices = ['root', ...subfolders].join(', ');
+    throw new Error(`--folder '${opts.folderFlag}' not found under ${workspaceLocal}. Valid choices: ${choices}`);
+  }
+
+  const workspaceEnvOverrideSet = Boolean(process.env[WORKSPACE_ENV_VAR]?.trim());
+  if (workspaceEnvOverrideSet || opts.skipConfirm || subfolders.length === 0) {
+    return null;
+  }
+
+  return promptLaunchFolder(workspaceLocal, subfolders);
 }
 
 /**
@@ -54,15 +155,27 @@ async function confirmNoConcurrentClaudeSession(skip: boolean): Promise<void> {
   }
 }
 
-export async function runLaunch(config: Config, opts: { skipConfirm: boolean }): Promise<number> {
-  await checkConnectivity(config.remote);
-
+export async function runLaunch(
+  config: Config,
+  opts: { skipConfirm: boolean; folder?: string }
+): Promise<number> {
   const workspaceLocal = resolveWorkspaceLocal(config);
   const workspaceRemote = resolveWorkspaceRemote(workspaceLocal);
+  const folder = await resolveLaunchFolder(workspaceLocal, {
+    folderFlag: opts.folder,
+    skipConfirm: opts.skipConfirm,
+  });
+
+  await checkConnectivity(config.remote);
+
   const claudeConfigDirRemote = join(config.remote.homeMirrorPath, '.claude');
+  const launchCwdRemote = folder ? join(workspaceRemote, folder) : workspaceRemote;
 
   console.log(`Workspace: ${workspaceLocal}`);
   console.log(`Remote:    ${config.remote.user}@${config.remote.host}:${workspaceRemote}`);
+  if (folder) {
+    console.log(`Folder:    ${folder}`);
+  }
 
   // Note: unlike setup.ts's `ensureRemoteDirectories`, launch never
   // explicitly creates `workspaceRemote`'s parent directory before
@@ -79,6 +192,11 @@ export async function runLaunch(config: Config, opts: { skipConfirm: boolean }):
   // `two-way-resolved` mode always makes alpha win conflicts, with no
   // flag to reverse it, so "remote wins" (this project's documented
   // safety property) requires the remote to be alpha.
+  //
+  // This sync always covers the full workspace root — never just the
+  // picked folder — so switching folders between launches never requires
+  // a re-sync; see the design spec's "Non-goal: this is not a workspace
+  // override" section.
   await ensureSession({
     name: sessionNameForWorkspace(workspaceLocal),
     alpha: `${config.remote.user}@${config.remote.host}:${workspaceRemote}`,
@@ -89,9 +207,9 @@ export async function runLaunch(config: Config, opts: { skipConfirm: boolean }):
   await confirmNoConcurrentClaudeSession(opts.skipConfirm);
 
   const args = buildInteractiveLaunchArgs(config.remote, {
-    workspaceRemotePath: workspaceRemote,
+    workspaceRemotePath: launchCwdRemote,
     claudeConfigDir: claudeConfigDirRemote,
-    tmuxSessionName: config.tmux.sessionName,
+    tmuxSessionName: tmuxSessionName(config.tmux.sessionName, folder),
     autoStartClaude: config.launch.autoStartClaude,
     claudeArgs: config.launch.claudeArgs,
   });

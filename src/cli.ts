@@ -34,8 +34,8 @@ function activeSessionNames(config: Config): string[] {
 export function buildCli(): Command {
   const program = new Command();
   program
-    .name('claude-remote')
-    .description('Run Claude Code on a trusted remote machine, kept in sync with the Mac via Mutagen.')
+    .name('claude-remote-sync')
+    .description('Run Claude Code on a trusted remote machine, kept in sync with your control machine via Mutagen.')
     .option('--config <path>', 'path to config.yaml', DEFAULT_CONFIG_PATH);
 
   program

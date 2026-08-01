@@ -2,12 +2,18 @@
 
 [![npm version](https://img.shields.io/npm/v/claude-remote-sync.svg)](https://www.npmjs.com/package/claude-remote-sync)
 
+> **Command name:** the CLI is invoked as **`claude-remote-sync`**, matching
+> the npm package name — that's the command every example below uses.
+> `claude-remote` (no `-sync`) still works today as a legacy alias so
+> existing installs keep working unchanged, but it's deprecated and will be
+> removed in a future release. New setups should use `claude-remote-sync`.
+
 ## What this is
 
-`claude-remote` runs Claude Code (with `--dangerously-skip-permissions`) on a
-separate, fully-trusted machine — instead of on your own main machine — while
-making that remote session feel local. It keeps two things continuously
-synced between your control machine and the remote machine via
+`claude-remote-sync` runs Claude Code (with `--dangerously-skip-permissions`)
+on a separate, fully-trusted machine — instead of on your own main machine —
+while making that remote session feel local. It keeps two things
+continuously synced between your control machine and the remote machine via
 [Mutagen](https://mutagen.io):
 
 - Claude Code's own config and session history (`~/.claude`)
@@ -37,15 +43,15 @@ for what's actually required.
   ~/.claude               --- Mutagen sync --->     <homeMirrorPath>/.claude
   (config + history)          "claude-home"
                                (started once by
-                                `claude-remote setup`,
+                                `claude-remote-sync setup`,
                                 runs permanently)
 
   <active project>        --- Mutagen sync --->     <same absolute path>
                                "workspace"
                                (retargeted on every
-                                `claude-remote launch`)
+                                `claude-remote-sync launch`)
 
-  `claude-remote launch`  --- SSH + tmux ----->      Claude Code running
+  `claude-remote-sync launch` --- SSH + tmux --->    Claude Code running
   attaches here                                      inside the workspace
 ```
 
@@ -54,21 +60,21 @@ Two Mutagen sync sessions run independently of each other:
 1. **`claude-home`** — mirrors `~/.claude` (Claude Code's config and session
    history) between the control machine and `<homeMirrorPath>/.claude` on
    the remote.
-   Created once by `claude-remote setup` and left running in the background
-   from then on — it isn't tied to any particular project.
+   Created once by `claude-remote-sync setup` and left running in the
+   background from then on — it isn't tied to any particular project.
 2. **`workspace`** — mirrors your active project directory. Retargeted every
-   time you run `claude-remote launch`, either against the project set in
-   `config.yaml` or a different one passed via `CLAUDE_REMOTE_WORKSPACE`.
+   time you run `claude-remote-sync launch`, either against the project set
+   in `config.yaml` or a different one passed via `CLAUDE_REMOTE_WORKSPACE`.
 
 Both sessions sync two-way. If the same file changes on both sides before a
 sync catches up, **the remote's copy always wins** — see "Operational rules"
 below for what that means in practice.
 
-On top of sync, `claude-remote launch` opens an SSH connection to the remote
-and attaches to a tmux session there, running Claude Code inside the synced
-workspace. Detaching (`Ctrl-b d`) leaves that tmux session — and Claude Code —
-running on the remote; running `claude-remote launch` again reattaches to it
-instead of starting a new one.
+On top of sync, `claude-remote-sync launch` opens an SSH connection to the
+remote and attaches to a tmux session there, running Claude Code inside the
+synced workspace. Detaching (`Ctrl-b d`) leaves that tmux session — and
+Claude Code — running on the remote; running `claude-remote-sync launch`
+again reattaches to it instead of starting a new one.
 
 **Why paths have to line up:** `homeMirrorPath` in `config.yaml` is set to
 mirror the control machine's own home directory path (e.g. `/Users/pak`), and
@@ -81,16 +87,16 @@ not just similarly structured.
 
 | Component | Runs on | Responsibility |
 |---|---|---|
-| `claude-remote` CLI | Control machine | Everything you run — `setup`, `launch`, `status`, `monitor`, `config`. |
+| `claude-remote-sync` CLI (aka `claude-remote`, deprecated) | Control machine | Everything you run — `setup`, `launch`, `status`, `monitor`, `config`. |
 | `config.yaml` | Control machine | Single source of truth: remote host/user/OS, path layout, sync ignore list, tmux session name, launch behavior. |
 | Mutagen | Control machine (daemon) + Remote (agent, auto-installed by Mutagen itself) | Owns both sync sessions described above. |
-| `tmux`, Node.js (via `nvm`), Claude Code CLI | Remote | Installed automatically by `claude-remote setup` — nothing to install by hand beyond SSH access. |
+| `tmux`, Node.js (via `nvm`), Claude Code CLI | Remote | Installed automatically by `claude-remote-sync setup` — nothing to install by hand beyond SSH access. |
 
 ## Prerequisites
 
 **On the control machine** (whatever machine you don't want
 `--dangerously-skip-permissions` running against directly):
-- Node.js >= 18 (to install/run the `claude-remote` CLI itself)
+- Node.js >= 18 (to install/run the `claude-remote-sync` CLI itself)
 - Mutagen installed (e.g. `brew install mutagen-io/mutagen/mutagen` on
   macOS — see [mutagen.io/documentation/introduction/installation](https://mutagen.io/documentation/introduction/installation)
   for other platforms)
@@ -105,13 +111,13 @@ not just similarly structured.
 - On Windows specifically: the machine's SSH server must be configured so an
   *incoming* SSH connection lands inside WSL2, not native PowerShell/cmd.exe
   — the default OpenSSH Server on Windows drops you into PowerShell unless
-  it's been set up to hand sessions to the Linux userspace. `claude-remote
-  setup` assumes this is already true; it does not check or configure it,
-  and every remote command it runs expects a bash/Linux shell. Step-by-step:
-  `docs/remote-setup/windows-wsl2.md` (Windows) or `docs/remote-setup/linux.md`
-  (Linux).
+  it's been set up to hand sessions to the Linux userspace.
+  `claude-remote-sync setup` assumes this is already true; it does not check
+  or configure it, and every remote command it runs expects a bash/Linux
+  shell. Step-by-step: `docs/remote-setup/windows-wsl2.md` (Windows) or
+  `docs/remote-setup/linux.md` (Linux).
 - `tmux`, Node.js, and the Claude Code CLI are **not** manual prerequisites —
-  `claude-remote setup` installs all three.
+  `claude-remote-sync setup` installs all three.
 
 ## Setup
 
@@ -121,7 +127,12 @@ Install:
 npm install -g claude-remote-sync
 ```
 
-Create `~/.config/claude-remote/config.yaml`:
+This installs the `claude-remote-sync` command (and, for backward
+compatibility, the deprecated `claude-remote` alias).
+
+Create `~/.config/claude-remote/config.yaml` (the config directory name is
+unchanged from before the `claude-remote-sync` command name existed, so
+upgrading an existing install doesn't move or lose your config):
 
 ```bash
 mkdir -p ~/.config/claude-remote
@@ -156,21 +167,21 @@ everything needed on the remote (`tmux`, Node.js, the Claude Code CLI), and
 starts the `claude-home` sync session:
 
 ```bash
-claude-remote setup
+claude-remote-sync setup
 ```
 
 ## Daily use
 
 ```bash
-claude-remote launch
+claude-remote-sync launch
 # or, to work on a different project without editing config.yaml:
-CLAUDE_REMOTE_WORKSPACE=/path/to/other/repo claude-remote launch
+CLAUDE_REMOTE_WORKSPACE=/path/to/other/repo claude-remote-sync launch
 ```
 
 `launch` syncs the active workspace and drops you into a live Claude Code
 session on the remote, inside a tmux session. Detach with `Ctrl-b d` any
-time; running `claude-remote launch` again reattaches to that same session
-instead of starting a new one.
+time; running `claude-remote-sync launch` again reattaches to that same
+session instead of starting a new one.
 
 If your workspace root is itself a folder of unrelated projects (e.g.
 `CLAUDE_REMOTE_WORKSPACE=/Users/you/Projects`, containing `Deepsel/`,
@@ -185,29 +196,33 @@ the root's. The prompt is skipped (defaulting to the root) whenever
 no subfolders to choose from — use `--folder <name>` (or `--folder root`)
 to skip it explicitly and pick non-interactively.
 
-Check sync/connectivity state without launching: `claude-remote status`.
+Check sync/connectivity state without launching: `claude-remote-sync status`.
 
 ## Command reference
 
+`claude-remote` (no `-sync`) is a deprecated alias for every command below —
+identical behavior, kept only so existing installs don't break. Use
+`claude-remote-sync`.
+
 - `--config <path>` (global option, before the subcommand) — use a
   config file other than the default `~/.config/claude-remote/config.yaml`.
-- `claude-remote setup` — one-time: verify SSH access, install remote
+- `claude-remote-sync setup` — one-time: verify SSH access, install remote
   dependencies, start the `~/.claude` sync session.
-- `claude-remote launch [-y|--yes] [-f|--folder <name>]` — sync the active
-  workspace and drop into a live Claude Code session on the remote.
+- `claude-remote-sync launch [-y|--yes] [-f|--folder <name>]` — sync the
+  active workspace and drop into a live Claude Code session on the remote.
   `-y`/`--yes` skips the concurrent-session confirmation prompt described
   below (see "Operational rules") — useful for scripting, but skips a real
   safety check, so don't reach for it out of habit. `-f`/`--folder <name>`
   launches directly in that immediate subfolder of the workspace root (or
   `root` for the root itself), skipping the interactive folder picker.
-- `claude-remote status` — show SSH connectivity and both sync sessions'
-  state.
-- `claude-remote monitor [--interval <seconds>]` — live-stream a combined
-  dashboard: both sessions' Mutagen sync status plus CPU/RAM/disk
+- `claude-remote-sync status` — show SSH connectivity and both sync
+  sessions' state.
+- `claude-remote-sync monitor [--interval <seconds>]` — live-stream a
+  combined dashboard: both sessions' Mutagen sync status plus CPU/RAM/disk
   performance for the control machine and the remote, refreshed every
   `--interval` seconds (default `3`). `Ctrl+C` stops watching, not the sync
   itself — it keeps running in Mutagen's background daemon either way.
-- `claude-remote config` — print the fully resolved config (after any
+- `claude-remote-sync config` — print the fully resolved config (after any
   `CLAUDE_REMOTE_WORKSPACE` override) as JSON; useful for confirming
   which workspace/paths a command would actually use before running it.
 
@@ -223,7 +238,8 @@ Check sync/connectivity state without launching: `claude-remote status`.
   the same time**, for the same reason — both sides have a live,
   bidirectionally-synced `.git` directory.
 - Conflicts, if they happen, default to "remote wins". Check
-  `claude-remote status` if something looks like it reverted unexpectedly.
+  `claude-remote-sync status` if something looks like it reverted
+  unexpectedly.
 
 ## Publishing
 
@@ -259,30 +275,35 @@ This project has no automated tests and was implemented without a reachable
 SSH target available during initial development. The following still needs
 a real run against an actual remote machine before trusting this day-to-day:
 
-- [ ] `claude-remote setup` against a real, freshly-provisioned Linux or
-      WSL2 machine: completes without error, leaves `tmux`, `node`, and
+- [ ] After a fresh `npm install -g claude-remote-sync`: both `which
+      claude-remote-sync` and `which claude-remote` resolve, and
+      `claude-remote --help` / `claude-remote-sync --help` print identical
+      output (the deprecated alias behaves identically to the primary
+      command).
+- [ ] `claude-remote-sync setup` against a real, freshly-provisioned Linux
+      or WSL2 machine: completes without error, leaves `tmux`, `node`, and
       `claude` installed, and `mutagen sync list claude-remote-claude-home`
       shows the session as `Watching for changes`.
 - [ ] Edit a file inside `~/.claude/projects/` on the control machine;
       confirm it appears on the remote within a few seconds (and vice versa).
-- [ ] `claude-remote launch`: confirm it attaches to the correct tmux
+- [ ] `claude-remote-sync launch`: confirm it attaches to the correct tmux
       session, in the correct directory, with `CLAUDE_CONFIG_DIR` set
       correctly (`echo $CLAUDE_CONFIG_DIR` inside the session), and that
       Claude Code can resume a session that has history from the control
       machine.
-- [ ] Detach (`Ctrl-b d`), run `claude-remote launch` again: confirm it
+- [ ] Detach (`Ctrl-b d`), run `claude-remote-sync launch` again: confirm it
       reattaches to the same tmux session instead of creating a new one.
-- [ ] Against a workspace root with subfolders, plain `claude-remote
+- [ ] Against a workspace root with subfolders, plain `claude-remote-sync
       launch` (no `--folder`, no `CLAUDE_REMOTE_WORKSPACE`, no `--yes`):
       confirm the folder picker appears, and picking a subfolder `cd`s
       into it on the remote with that subfolder's own `CLAUDE.md`/`.claude/`
       config picked up. Launch into a second, different subfolder without
       killing the first tmux session; confirm `tmux ls` shows two distinct
       sessions, each still `cd`'d correctly into its own folder.
-- [ ] `claude-remote launch --folder <name>`: confirm it skips the picker
-      and launches directly in that folder; `claude-remote launch --folder
-      <bogus-name>` fails immediately with the valid-choices list, before
-      attempting any SSH connection.
+- [ ] `claude-remote-sync launch --folder <name>`: confirm it skips the
+      picker and launches directly in that folder; `claude-remote-sync
+      launch --folder <bogus-name>` fails immediately with the
+      valid-choices list, before attempting any SSH connection.
 - [ ] Edit a file in the workspace on the remote; confirm it propagates
       back to the control machine.
 - [ ] **Conflict direction (highest-risk item — see the WHY-comment above
@@ -296,9 +317,9 @@ a real run against an actual remote machine before trusting this day-to-day:
       either isn't a real flag or doesn't override `two-way-resolved`'s
       default, and the conflict-resolution flag needs fixing before this
       tool's "remote wins" claim can be trusted.
-- [ ] `claude-remote status`: confirm both sessions show as syncing and
+- [ ] `claude-remote-sync status`: confirm both sessions show as syncing and
       SSH shows as reachable.
-- [ ] `claude-remote monitor`: confirm both the Sync section and both
+- [ ] `claude-remote-sync monitor`: confirm both the Sync section and both
       Performance sections render without errors against a real remote, and
       the numbers roughly match what the control machine's own system
       monitor (Activity Monitor on macOS, Task Manager on Windows, `htop`

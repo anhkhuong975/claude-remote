@@ -2,7 +2,7 @@
   "name": "claude-remote-sync",
   "version": "0.1.5",
   "type": "module",
-  "description": "Run Claude Code on a trusted remote machine, kept in sync with the Mac via Mutagen.",
+  "description": "Run Claude Code on a trusted remote machine, kept in sync with your control machine via Mutagen.",
   "keywords": [
     "claude",
     "claude-code",
@@ -24,6 +24,7 @@
   },
   "homepage": "https://github.com/anhkhuong975/claude-remote#readme",
   "bin": {
+    "claude-remote-sync": "./dist/bin/claude-remote.js",
     "claude-remote": "./dist/bin/claude-remote.js"
   },
   "files": [

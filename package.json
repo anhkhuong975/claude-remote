@@ -1,6 +1,6 @@
 {
   "name": "claude-remote-sync",
-  "version": "0.1.5",
+  "version": "0.2.0",
   "type": "module",
   "description": "Run Claude Code on a trusted remote machine, kept in sync with your control machine via Mutagen.",
   "keywords": [

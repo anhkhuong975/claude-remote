@@ -1,13 +1,14 @@
-# claude-remote
+# claude-remote-sync
 
 [![npm version](https://img.shields.io/npm/v/claude-remote-sync.svg)](https://www.npmjs.com/package/claude-remote-sync)
 
 ## What this is
 
 `claude-remote` runs Claude Code (with `--dangerously-skip-permissions`) on a
-separate, fully-trusted machine — instead of on your own Mac — while making
-that remote session feel local. It keeps two things continuously synced
-between your Mac and the remote machine via [Mutagen](https://mutagen.io):
+separate, fully-trusted machine — instead of on your own main machine — while
+making that remote session feel local. It keeps two things continuously
+synced between your control machine and the remote machine via
+[Mutagen](https://mutagen.io):
 
 - Claude Code's own config and session history (`~/.claude`)
 - Your active project's files
@@ -17,19 +18,20 @@ tmux, working on the synced copy of your project.
 
 **Why:** `--dangerously-skip-permissions` gives Claude Code unrestricted
 filesystem/shell access with no confirmation prompts — safer to run against a
-separate machine's filesystem than your own. Continuous two-way sync is what
-makes that separate machine still feel like your own dev environment: same
-project files, same Claude session history, resumable from either side.
+separate machine's filesystem than the one you actually care about protecting.
+Continuous two-way sync is what makes that separate machine still feel like
+your own dev environment: same project files, same Claude session history,
+resumable from either side.
 
-The remote machine doesn't need to be on the same local network as your Mac —
-any host you can SSH into works (LAN, a machine reachable over the internet,
-or one behind a VPN/Tailscale). See "How it works" below for what's actually
-required.
+The remote machine doesn't need to be on the same local network as your
+control machine — any host you can SSH into works (LAN, a machine reachable
+over the internet, or one behind a VPN/Tailscale). See "How it works" below
+for what's actually required.
 
 ## How it works
 
 ```
-  Mac (control)                                    Remote (Linux / WSL2)
+  Control machine                                  Remote (Linux / WSL2)
   ------------------------                         ------------------------
 
   ~/.claude               --- Mutagen sync --->     <homeMirrorPath>/.claude
@@ -50,7 +52,8 @@ required.
 Two Mutagen sync sessions run independently of each other:
 
 1. **`claude-home`** — mirrors `~/.claude` (Claude Code's config and session
-   history) between the Mac and `<homeMirrorPath>/.claude` on the remote.
+   history) between the control machine and `<homeMirrorPath>/.claude` on
+   the remote.
    Created once by `claude-remote setup` and left running in the background
    from then on — it isn't tied to any particular project.
 2. **`workspace`** — mirrors your active project directory. Retargeted every
@@ -68,26 +71,29 @@ running on the remote; running `claude-remote launch` again reattaches to it
 instead of starting a new one.
 
 **Why paths have to line up:** `homeMirrorPath` in `config.yaml` is set to
-mirror the Mac's own home directory path (e.g. `/Users/pak`), and your project
-lives at the same absolute path on both sides. This is what lets Claude Code
-resume a session that has history from the other machine — its own
-path-derived session keys only match up because the paths are identical, not
-just similarly structured.
+mirror the control machine's own home directory path (e.g. `/Users/pak`), and
+your project lives at the same absolute path on both sides. This is what lets
+Claude Code resume a session that has history from the other machine — its
+own path-derived session keys only match up because the paths are identical,
+not just similarly structured.
 
 ## Components
 
 | Component | Runs on | Responsibility |
 |---|---|---|
-| `claude-remote` CLI | Mac | Everything you run — `setup`, `launch`, `status`, `monitor`, `config`. |
-| `config.yaml` | Mac | Single source of truth: remote host/user/OS, path layout, sync ignore list, tmux session name, launch behavior. |
-| Mutagen | Mac (daemon) + Remote (agent, auto-installed by Mutagen itself) | Owns both sync sessions described above. |
+| `claude-remote` CLI | Control machine | Everything you run — `setup`, `launch`, `status`, `monitor`, `config`. |
+| `config.yaml` | Control machine | Single source of truth: remote host/user/OS, path layout, sync ignore list, tmux session name, launch behavior. |
+| Mutagen | Control machine (daemon) + Remote (agent, auto-installed by Mutagen itself) | Owns both sync sessions described above. |
 | `tmux`, Node.js (via `nvm`), Claude Code CLI | Remote | Installed automatically by `claude-remote setup` — nothing to install by hand beyond SSH access. |
 
 ## Prerequisites
 
-**On the Mac:**
+**On the control machine** (whatever machine you don't want
+`--dangerously-skip-permissions` running against directly):
 - Node.js >= 18 (to install/run the `claude-remote` CLI itself)
-- `brew install mutagen-io/mutagen/mutagen`
+- Mutagen installed (e.g. `brew install mutagen-io/mutagen/mutagen` on
+  macOS — see [mutagen.io/documentation/introduction/installation](https://mutagen.io/documentation/introduction/installation)
+  for other platforms)
 - SSH key access to the remote already working — `ssh <user>@<host>` should
   need no password or prompt. This tool never generates or copies keys for
   you.
@@ -95,7 +101,7 @@ just similarly structured.
 **On the remote machine:**
 - Linux (any apt-based distro) or Windows with WSL2 already installed
   (native Windows without WSL2 is not supported).
-- Reachable over SSH from the Mac.
+- Reachable over SSH from the control machine.
 - On Windows specifically: the machine's SSH server must be configured so an
   *incoming* SSH connection lands inside WSL2, not native PowerShell/cmd.exe
   — the default OpenSSH Server on Windows drops you into PowerShell unless
@@ -129,7 +135,7 @@ remote:
   user: pak
   sshKeyPath: ~/.ssh/id_ed25519   # optional — falls back to ssh-agent/~/.ssh/config
   os: linux                   # or windows-wsl2 — checked against `uname -a` during setup
-  homeMirrorPath: /Users/pak  # must match `echo $HOME` on THIS Mac
+  homeMirrorPath: /Users/pak  # must match `echo $HOME` on THIS control machine
 
 workspace:
   local: /path/to/your/project
@@ -198,19 +204,19 @@ Check sync/connectivity state without launching: `claude-remote status`.
   state.
 - `claude-remote monitor [--interval <seconds>]` — live-stream a combined
   dashboard: both sessions' Mutagen sync status plus CPU/RAM/disk
-  performance for the Mac and the remote, refreshed every `--interval`
-  seconds (default `3`). `Ctrl+C` stops watching, not the sync itself — it
-  keeps running in Mutagen's background daemon either way.
+  performance for the control machine and the remote, refreshed every
+  `--interval` seconds (default `3`). `Ctrl+C` stops watching, not the sync
+  itself — it keeps running in Mutagen's background daemon either way.
 - `claude-remote config` — print the fully resolved config (after any
   `CLAUDE_REMOTE_WORKSPACE` override) as JSON; useful for confirming
   which workspace/paths a command would actually use before running it.
 
 ## Operational rules (read before your first real session)
 
-- **Never run Claude Code on both the Mac and the remote at the same
-  time.** `~/.claude` is synced continuously, not instantly — running
-  both sides at once can clobber the Mac's session/memory state (the
-  remote side wins on conflict). `launch` prompts you to confirm this
+- **Never run Claude Code on both the control machine and the remote at the
+  same time.** `~/.claude` is synced continuously, not instantly — running
+  both sides at once can clobber the control machine's session/memory state
+  (the remote side wins on conflict). `launch` prompts you to confirm this
   before every session; don't reflexively pass `--yes` unless you've
   actually checked.
 - **Avoid git write operations (commit, checkout, merge) on both sides at
@@ -257,12 +263,13 @@ a real run against an actual remote machine before trusting this day-to-day:
       WSL2 machine: completes without error, leaves `tmux`, `node`, and
       `claude` installed, and `mutagen sync list claude-remote-claude-home`
       shows the session as `Watching for changes`.
-- [ ] Edit a file inside `~/.claude/projects/` on the Mac; confirm it
-      appears on the remote within a few seconds (and vice versa).
+- [ ] Edit a file inside `~/.claude/projects/` on the control machine;
+      confirm it appears on the remote within a few seconds (and vice versa).
 - [ ] `claude-remote launch`: confirm it attaches to the correct tmux
       session, in the correct directory, with `CLAUDE_CONFIG_DIR` set
       correctly (`echo $CLAUDE_CONFIG_DIR` inside the session), and that
-      Claude Code can resume a session that has history from the Mac.
+      Claude Code can resume a session that has history from the control
+      machine.
 - [ ] Detach (`Ctrl-b d`), run `claude-remote launch` again: confirm it
       reattaches to the same tmux session instead of creating a new one.
 - [ ] Against a workspace root with subfolders, plain `claude-remote
@@ -277,24 +284,25 @@ a real run against an actual remote machine before trusting this day-to-day:
       <bogus-name>` fails immediately with the valid-choices list, before
       attempting any SSH connection.
 - [ ] Edit a file in the workspace on the remote; confirm it propagates
-      back to the Mac.
+      back to the control machine.
 - [ ] **Conflict direction (highest-risk item — see the WHY-comment above
       `createSession` in `src/sync.ts`):** pause or disconnect the
       workspace Mutagen session (`mutagen sync pause <name>`), edit the
-      *same* file on both the Mac and the remote with different content,
-      then resume/reconnect (`mutagen sync resume <name>`) and let it
-      resolve. Confirm the **remote's** edit is the one that survives. If
-      the Mac's edit survives instead, that confirms the Critical
-      finding's risk materialized — `--default-conflict-resolution=beta`
+      *same* file on both the control machine and the remote with different
+      content, then resume/reconnect (`mutagen sync resume <name>`) and let
+      it resolve. Confirm the **remote's** edit is the one that survives. If
+      the control machine's edit survives instead, that confirms the
+      Critical finding's risk materialized — `--default-conflict-resolution=beta`
       either isn't a real flag or doesn't override `two-way-resolved`'s
       default, and the conflict-resolution flag needs fixing before this
       tool's "remote wins" claim can be trusted.
 - [ ] `claude-remote status`: confirm both sessions show as syncing and
       SSH shows as reachable.
 - [ ] `claude-remote monitor`: confirm both the Sync section and both
-      Performance sections render without errors against a real remote,
-      and the numbers roughly match what Activity Monitor (Mac) / `htop`
-      (remote) report at the same moment.
+      Performance sections render without errors against a real remote, and
+      the numbers roughly match what the control machine's own system
+      monitor (Activity Monitor on macOS, Task Manager on Windows, `htop`
+      on Linux) and `htop` on the remote report at the same moment.
 - [ ] While `monitor` is running, briefly disconnect the remote (e.g.
       disable Wi-Fi for a few seconds): confirm the remote Performance
       section shows the `(stale — ...)` marker instead of crashing the

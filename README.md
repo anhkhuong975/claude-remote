@@ -166,6 +166,19 @@ session on the remote, inside a tmux session. Detach with `Ctrl-b d` any
 time; running `claude-remote launch` again reattaches to that same session
 instead of starting a new one.
 
+If your workspace root is itself a folder of unrelated projects (e.g.
+`CLAUDE_REMOTE_WORKSPACE=/Users/you/Projects`, containing `Deepsel/`,
+`Cookie/`, ...), `launch` prompts you to pick which immediate subfolder
+Claude Code should actually `cd` into and start from — without narrowing
+what gets synced, which always stays the full workspace root. Picking a
+folder gets its own tmux session (so switching folders across launches
+never leaves you stuck in a stale `cd`), and Claude Code picks up that
+folder's own `CLAUDE.md`/`.claude/` config and session history instead of
+the root's. The prompt is skipped (defaulting to the root) whenever
+`CLAUDE_REMOTE_WORKSPACE` is set, `--yes` is passed, or the workspace has
+no subfolders to choose from — use `--folder <name>` (or `--folder root`)
+to skip it explicitly and pick non-interactively.
+
 Check sync/connectivity state without launching: `claude-remote status`.
 
 ## Command reference
@@ -174,11 +187,13 @@ Check sync/connectivity state without launching: `claude-remote status`.
   config file other than the default `~/.config/claude-remote/config.yaml`.
 - `claude-remote setup` — one-time: verify SSH access, install remote
   dependencies, start the `~/.claude` sync session.
-- `claude-remote launch [-y|--yes]` — sync the active workspace and drop
-  into a live Claude Code session on the remote. `-y`/`--yes` skips the
-  concurrent-session confirmation prompt described below (see
-  "Operational rules") — useful for scripting, but skips a real safety
-  check, so don't reach for it out of habit.
+- `claude-remote launch [-y|--yes] [-f|--folder <name>]` — sync the active
+  workspace and drop into a live Claude Code session on the remote.
+  `-y`/`--yes` skips the concurrent-session confirmation prompt described
+  below (see "Operational rules") — useful for scripting, but skips a real
+  safety check, so don't reach for it out of habit. `-f`/`--folder <name>`
+  launches directly in that immediate subfolder of the workspace root (or
+  `root` for the root itself), skipping the interactive folder picker.
 - `claude-remote status` — show SSH connectivity and both sync sessions'
   state.
 - `claude-remote monitor [--interval <seconds>]` — live-stream a combined
@@ -250,6 +265,17 @@ a real run against an actual remote machine before trusting this day-to-day:
       Claude Code can resume a session that has history from the Mac.
 - [ ] Detach (`Ctrl-b d`), run `claude-remote launch` again: confirm it
       reattaches to the same tmux session instead of creating a new one.
+- [ ] Against a workspace root with subfolders, plain `claude-remote
+      launch` (no `--folder`, no `CLAUDE_REMOTE_WORKSPACE`, no `--yes`):
+      confirm the folder picker appears, and picking a subfolder `cd`s
+      into it on the remote with that subfolder's own `CLAUDE.md`/`.claude/`
+      config picked up. Launch into a second, different subfolder without
+      killing the first tmux session; confirm `tmux ls` shows two distinct
+      sessions, each still `cd`'d correctly into its own folder.
+- [ ] `claude-remote launch --folder <name>`: confirm it skips the picker
+      and launches directly in that folder; `claude-remote launch --folder
+      <bogus-name>` fails immediately with the valid-choices list, before
+      attempting any SSH connection.
 - [ ] Edit a file in the workspace on the remote; confirm it propagates
       back to the Mac.
 - [ ] **Conflict direction (highest-risk item — see the WHY-comment above

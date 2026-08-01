@@ -1,6 +1,8 @@
 # claude-remote-sync
 
 [![npm version](https://img.shields.io/npm/v/claude-remote-sync.svg)](https://www.npmjs.com/package/claude-remote-sync)
+[![npm downloads](https://img.shields.io/npm/dm/claude-remote-sync.svg)](https://www.npmjs.com/package/claude-remote-sync)
+[![license](https://img.shields.io/npm/l/claude-remote-sync.svg)](https://github.com/anhkhuong975/claude-remote/blob/master/LICENSE)
 
 > **Command name:** the CLI is invoked as **`claude-remote-sync`**, matching
 > the npm package name — that's the command every example below uses.

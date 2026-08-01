@@ -6,12 +6,23 @@
   "keywords": [
     "claude",
     "claude-code",
+    "claude-code-cli",
+    "anthropic",
+    "ai-agent",
+    "ai-coding-assistant",
+    "coding-agent",
     "cli",
     "remote",
+    "remote-development",
+    "remote-dev",
     "ssh",
     "mutagen",
     "tmux",
-    "sync"
+    "sync",
+    "file-sync",
+    "wsl2",
+    "developer-tools",
+    "dangerously-skip-permissions"
   ],
   "license": "MIT",
   "author": "anhkhuong975",
@@ -39,7 +50,6 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "claude-remote-sync": "^0.1.0",
     "commander": "^12.0.0",
     "yaml": "^2.4.0",
     "zod": "^3.23.0"

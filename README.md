@@ -172,6 +172,42 @@ starts the `claude-home` sync session:
 claude-remote-sync setup
 ```
 
+## Multiple accounts
+
+If you have more than one Claude subscription, register each one once on
+the control machine:
+
+```bash
+claude-remote-sync accounts add work
+claude-remote-sync accounts add personal
+```
+
+`accounts add <name>` runs `claude setup-token` (Anthropic's own headless-auth
+flow — opens its own browser login, independent of whatever account is
+currently logged into Claude Code on this Mac) and saves the resulting
+long-lived token to `~/.config/claude-remote/accounts.yaml` (`chmod 600`,
+separate from `config.yaml`).
+
+`claude-remote-sync accounts list` and `claude-remote-sync accounts remove <name>`
+manage the registered set.
+
+With 2+ accounts registered, `launch` prompts you to pick one each time
+(or pass `-a, --account <name>` to skip the prompt). With exactly 1
+account registered, it's used automatically. With none registered, nothing
+changes — `launch` falls back to whatever's logged into Claude Code
+normally.
+
+Every account shares the exact same `~/.claude` (memory, session history,
+settings) and workspace — there is no per-account directory split. What
+differs per account is only which identity authenticates the Claude Code
+process for that one `launch`, via `CLAUDE_CODE_OAUTH_TOKEN` set for that
+session alone — never written into the synced `~/.claude`. This is also
+what makes concurrent windows under different accounts safe: launching a
+different account into a folder that already has a live session starts a
+*new* tmux session rather than attaching into the existing one, so two
+accounts can be live at once without either clobbering the other's
+identity.
+
 ## Daily use
 
 ```bash

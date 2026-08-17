@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { checkConnectivity, buildInteractiveLaunchArgs } from './ssh.js';
 import { ensureSession } from './sync.js';
 import { resolveWorkspaceLocal, resolveWorkspaceRemote, WORKSPACE_ENV_VAR, type Config } from './config.js';
+import type { Account } from './accounts.js';
 
 const WORKSPACE_SESSION_PREFIX = 'claude-remote-workspace-';
 
@@ -45,21 +46,43 @@ export function listSubfolders(workspaceLocal: string): string[] {
 }
 
 /**
+ * Shared by both the folder and account suffixes below — both need the
+ * same tmux/filesystem-safe transform (collapse runs of non-alphanumeric
+ * characters to a single hyphen, trim leading/trailing hyphens), so this
+ * factors out what used to be one inline regex pair, now needed twice.
+ */
+function sanitizeSegment(value: string): string {
+  return value.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+/**
  * tmux session names are otherwise a single fixed value from
  * config.tmux.sessionName, shared by every launch regardless of
  * workspace — `tmux new-session -A` attaches to whatever session already
- * exists under that name, and attaching never re-runs the `cd` baked into
- * the session's first creation. Suffixing the name per picked folder
- * gives each folder its own session, so switching folders across launches
- * always lands in a freshly-`cd`'d session instead of getting stuck in
- * whichever folder was picked first. Root (`folder === null`) keeps the
- * exact configured name unchanged, so anyone not using this feature sees
- * no behavior change.
+ * exists under that name, and attaching never re-runs the `cd`/`export`
+ * baked into the session's first creation. Suffixing the name per picked
+ * folder gives each folder its own session, so switching folders across
+ * launches always lands in a freshly-`cd`'d session instead of getting
+ * stuck in whichever folder was picked first.
+ *
+ * The account suffix works the same way and for the same underlying
+ * reason, extended to accounts: without it, launching a *different*
+ * account into a folder that already has a live tmux session would just
+ * attach to that existing session (which re-runs nothing, including the
+ * CLAUDE_CODE_OAUTH_TOKEN export) instead of starting a genuinely new,
+ * separately-authenticated one — silently defeating the whole point of
+ * per-window account selection. See
+ * docs/superpowers/specs/2026-08-17-multi-account-design.md's "tmux
+ * session naming must incorporate the selected account" section.
+ *
+ * `folder === null && account === null` reproduces today's exact name —
+ * full backward compatibility for anyone not using either feature.
  */
-export function tmuxSessionName(baseName: string, folder: string | null): string {
-  if (!folder) return baseName;
-  const safe = folder.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  return `${baseName}-${safe}`;
+export function tmuxSessionName(baseName: string, folder: string | null, account: string | null): string {
+  let name = baseName;
+  if (folder) name += `-${sanitizeSegment(folder)}`;
+  if (account) name += `-${sanitizeSegment(account)}`;
+  return name;
 }
 
 /**
@@ -120,6 +143,78 @@ export async function resolveLaunchFolder(
   }
 
   return promptLaunchFolder(workspaceLocal, subfolders);
+}
+
+/**
+ * Interactive picker for account selection. Only ever called by
+ * resolveLaunchAccount when >= 2 accounts are registered (0 accounts
+ * skips this step entirely for backward compatibility; exactly 1 account
+ * auto-selects without prompting — see resolveLaunchAccount below).
+ * Unlike promptLaunchFolder there is no "none of these" choice: once >= 2
+ * accounts exist and neither --account nor auto-select applies, launch
+ * must pick one of them, so an empty answer defaults to the first entry
+ * rather than to "no selection."
+ */
+export async function promptLaunchAccount(accounts: Account[]): Promise<string> {
+  console.log('\nWhich account should Claude Code use?');
+  accounts.forEach((account, i) => console.log(`  ${i + 1}) ${account.name}`));
+
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    for (;;) {
+      const answer = (await rl.question('Select [1]: ')).trim();
+      const index = answer === '' ? 1 : Number(answer);
+      if (Number.isInteger(index) && index >= 1 && index <= accounts.length) {
+        return accounts[index - 1].name;
+      }
+      console.log(`Invalid choice: '${answer}'. Enter a number from 1 to ${accounts.length}.`);
+    }
+  } finally {
+    rl.close();
+  }
+}
+
+/**
+ * Applies the account-selection precedence from
+ * docs/superpowers/specs/2026-08-17-multi-account-design.md's "Account
+ * selection" section:
+ *   - --account always wins, but must name a registered account (errors
+ *     listing the valid names otherwise) — same "don't guess" precedent
+ *     as --folder's own validation.
+ *   - 0 registered accounts: this feature is unused, resolve to null and
+ *     change nothing about today's behavior (falls back to whatever's in
+ *     the synced .credentials.json).
+ *   - Exactly 1 registered account: used automatically, no prompt.
+ *   - >= 2 registered accounts with no --account: --yes (skipConfirm)
+ *     with no account specified is a hard error naming the registered
+ *     accounts, not a silent guess; otherwise shows the interactive
+ *     picker.
+ */
+export async function resolveLaunchAccount(
+  accounts: Account[],
+  opts: { accountFlag?: string; skipConfirm: boolean }
+): Promise<string | null> {
+  if (opts.accountFlag !== undefined) {
+    if (accounts.some((account) => account.name === opts.accountFlag)) {
+      return opts.accountFlag;
+    }
+    const names = accounts.map((account) => account.name).join(', ') || '(none registered)';
+    throw new Error(`--account '${opts.accountFlag}' not found. Registered accounts: ${names}`);
+  }
+
+  if (accounts.length === 0) {
+    return null;
+  }
+  if (accounts.length === 1) {
+    return accounts[0].name;
+  }
+
+  if (opts.skipConfirm) {
+    const names = accounts.map((account) => account.name).join(', ');
+    throw new Error(`Multiple accounts registered (${names}) — pass --account <name> when using --yes.`);
+  }
+
+  return promptLaunchAccount(accounts);
 }
 
 /**
@@ -209,7 +304,7 @@ export async function runLaunch(
   const args = buildInteractiveLaunchArgs(config.remote, {
     workspaceRemotePath: launchCwdRemote,
     claudeConfigDir: claudeConfigDirRemote,
-    tmuxSessionName: tmuxSessionName(config.tmux.sessionName, folder),
+    tmuxSessionName: tmuxSessionName(config.tmux.sessionName, folder, null),
     autoStartClaude: config.launch.autoStartClaude,
     claudeArgs: config.launch.claudeArgs,
   });

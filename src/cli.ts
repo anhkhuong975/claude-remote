@@ -12,6 +12,7 @@ import { runLaunch, sessionNameForWorkspace } from './launch.js';
 import { checkConnectivity } from './ssh.js';
 import { getSessionStatusText } from './sync.js';
 import { runMonitor } from './monitor.js';
+import { loadAccounts, removeAccount, runAccountsAdd } from './accounts.js';
 
 /**
  * Factored out from bin/claude-remote.ts so the CLI's wiring can be
@@ -58,6 +59,37 @@ export function buildCli(): Command {
       const config = loadConfig(program.opts().config);
       const code = await runLaunch(config, { skipConfirm: cmdOpts.yes, folder: cmdOpts.folder });
       process.exitCode = code;
+    });
+
+  const accountsCommand = program
+    .command('accounts')
+    .description('Manage registered Claude accounts used by `launch --account`');
+
+  accountsCommand
+    .command('add <name>')
+    .description("Register a new account by minting a long-lived token via 'claude setup-token'")
+    .action(async (name: string) => {
+      await runAccountsAdd(name);
+    });
+
+  accountsCommand
+    .command('list')
+    .description('List registered account names (never prints tokens)')
+    .action(() => {
+      const accounts = loadAccounts();
+      if (accounts.length === 0) {
+        console.log("No accounts registered. Use 'claude-remote-sync accounts add <name>' to add one.");
+        return;
+      }
+      accounts.forEach((account) => console.log(account.name));
+    });
+
+  accountsCommand
+    .command('remove <name>')
+    .description('Remove a registered account')
+    .action((name: string) => {
+      removeAccount(name);
+      console.log(`Removed account '${name}'.`);
     });
 
   program

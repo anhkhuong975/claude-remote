@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { checkConnectivity, buildInteractiveLaunchArgs } from './ssh.js';
 import { ensureSession } from './sync.js';
 import { resolveWorkspaceLocal, resolveWorkspaceRemote, WORKSPACE_ENV_VAR, type Config } from './config.js';
-import type { Account } from './accounts.js';
+import { loadAccounts, findAccount, type Account } from './accounts.js';
 
 const WORKSPACE_SESSION_PREFIX = 'claude-remote-workspace-';
 
@@ -252,7 +252,7 @@ async function confirmNoConcurrentClaudeSession(skip: boolean): Promise<void> {
 
 export async function runLaunch(
   config: Config,
-  opts: { skipConfirm: boolean; folder?: string }
+  opts: { skipConfirm: boolean; folder?: string; account?: string }
 ): Promise<number> {
   const workspaceLocal = resolveWorkspaceLocal(config);
   const workspaceRemote = resolveWorkspaceRemote(workspaceLocal);
@@ -260,6 +260,23 @@ export async function runLaunch(
     folderFlag: opts.folder,
     skipConfirm: opts.skipConfirm,
   });
+
+  // Resolved before checkConnectivity (like the folder above) so a bad
+  // --account name, or an ambiguous "which account?" with --yes and no
+  // --account, fails fast — before paying for an SSH round-trip — exactly
+  // matching how a bad --folder already short-circuits before any
+  // network call.
+  const accounts = loadAccounts();
+  const accountName = await resolveLaunchAccount(accounts, {
+    accountFlag: opts.account,
+    skipConfirm: opts.skipConfirm,
+  });
+  // accountName, when non-null, always names an entry in `accounts` —
+  // resolveLaunchAccount only ever returns a validated --account value,
+  // an auto-selected single account, or a name chosen from `accounts`
+  // itself via promptLaunchAccount. findAccount below cannot miss; there
+  // is no accounts.length === 0 path that produces a non-null name.
+  const account = accountName ? findAccount(accounts, accountName) : undefined;
 
   await checkConnectivity(config.remote);
 
@@ -270,6 +287,9 @@ export async function runLaunch(
   console.log(`Remote:    ${config.remote.user}@${config.remote.host}:${workspaceRemote}`);
   if (folder) {
     console.log(`Folder:    ${folder}`);
+  }
+  if (accountName) {
+    console.log(`Account:   ${accountName}`);
   }
 
   // Note: unlike setup.ts's `ensureRemoteDirectories`, launch never
@@ -291,7 +311,9 @@ export async function runLaunch(
   // This sync always covers the full workspace root — never just the
   // picked folder — so switching folders between launches never requires
   // a re-sync; see the design spec's "Non-goal: this is not a workspace
-  // override" section.
+  // override" section. Also unaffected by account selection — the
+  // workspace session has nothing to do with which account authenticates
+  // Claude Code, only with which files are synced.
   await ensureSession({
     name: sessionNameForWorkspace(workspaceLocal),
     alpha: `${config.remote.user}@${config.remote.host}:${workspaceRemote}`,
@@ -304,9 +326,10 @@ export async function runLaunch(
   const args = buildInteractiveLaunchArgs(config.remote, {
     workspaceRemotePath: launchCwdRemote,
     claudeConfigDir: claudeConfigDirRemote,
-    tmuxSessionName: tmuxSessionName(config.tmux.sessionName, folder, null),
+    tmuxSessionName: tmuxSessionName(config.tmux.sessionName, folder, accountName),
     autoStartClaude: config.launch.autoStartClaude,
     claudeArgs: config.launch.claudeArgs,
+    claudeCodeOauthToken: account?.token,
   });
 
   // stdio: 'inherit' hands the real terminal to ssh/tmux/claude directly

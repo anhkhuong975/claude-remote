@@ -55,9 +55,17 @@ export function buildCli(): Command {
       '-f, --folder <name>',
       'launch in this immediate subfolder of the workspace root (or "root"), skipping the interactive picker'
     )
+    .option(
+      '-a, --account <name>',
+      'use this registered account (see `accounts list`), skipping the interactive picker'
+    )
     .action(async (cmdOpts) => {
       const config = loadConfig(program.opts().config);
-      const code = await runLaunch(config, { skipConfirm: cmdOpts.yes, folder: cmdOpts.folder });
+      const code = await runLaunch(config, {
+        skipConfirm: cmdOpts.yes,
+        folder: cmdOpts.folder,
+        account: cmdOpts.account,
+      });
       process.exitCode = code;
     });
 

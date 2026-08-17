@@ -238,8 +238,8 @@ existing one, so two accounts' Claude Code processes can run
 concurrently — but see the token-vs-`~/.claude.json` distinction above for
 what that concurrency guarantee does and doesn't cover.
 
-**Expired/revoked token:** re-running `accounts add <name>` mints a fresh
-token, but that only takes effect on a **newly created** session —
+**Expired/revoked token:** run `accounts remove <name>`, then `accounts add <name>`
+to mint a fresh token. This only takes effect on a **newly created** session —
 `launch` attaches to an already-live same-named tmux session (`tmux
 new-session -A`) without re-running any of its exports, so a live session
 keeps using its stale token until it's actually killed and relaunched.

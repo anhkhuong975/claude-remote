@@ -145,11 +145,31 @@ export function buildInteractiveLaunchArgs(
     tmuxSessionName: string;
     autoStartClaude: boolean;
     claudeArgs: string[];
+    // When set, launch.ts's runLaunch passes the selected account's
+    // long-lived token here (see accounts.ts / the design spec's "Core
+    // mechanism" section). Exporting CLAUDE_CODE_OAUTH_TOKEN makes Claude
+    // Code authenticate with this token instead of reading the synced
+    // ~/.claude/.credentials.json — deliberately: that file is shared by
+    // every window via the always-on claude-home Mutagen session, so two
+    // windows selecting different accounts must never write to it.
+    // Undefined (the 0-registered-accounts fallback) reproduces today's
+    // exact behavior: no export, Claude Code falls back to whatever's in
+    // the synced .credentials.json.
+    claudeCodeOauthToken?: string;
   }
 ): string[] {
+  // Appended (not a separate `export` statement chained differently) so
+  // it lands inside the same `&&`-joined prefix as CLAUDE_CONFIG_DIR,
+  // ahead of `claude` starting — order matters only in that it must
+  // happen before `claude` runs, same requirement CLAUDE_CONFIG_DIR
+  // already has.
+  const oauthTokenExport = opts.claudeCodeOauthToken
+    ? ` && export CLAUDE_CODE_OAUTH_TOKEN=${shellQuote(opts.claudeCodeOauthToken)}`
+    : '';
+
   const exportsAndCd =
     `cd ${shellQuote(opts.workspaceRemotePath)} && ` +
-    `export CLAUDE_CONFIG_DIR=${shellQuote(opts.claudeConfigDir)}`;
+    `export CLAUDE_CONFIG_DIR=${shellQuote(opts.claudeConfigDir)}${oauthTokenExport}`;
 
   const innerCommand = opts.autoStartClaude
     ? withNvmInit(`${exportsAndCd} && claude ${opts.claudeArgs.map(shellQuote).join(' ')}`)

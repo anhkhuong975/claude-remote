@@ -256,16 +256,14 @@ export async function runLaunch(
 ): Promise<number> {
   const workspaceLocal = resolveWorkspaceLocal(config);
   const workspaceRemote = resolveWorkspaceRemote(workspaceLocal);
-  const folder = await resolveLaunchFolder(workspaceLocal, {
-    folderFlag: opts.folder,
-    skipConfirm: opts.skipConfirm,
-  });
 
-  // Resolved before checkConnectivity (like the folder above) so a bad
+  // Resolved before folder resolution and checkConnectivity so a bad
   // --account name, or an ambiguous "which account?" with --yes and no
-  // --account, fails fast — before paying for an SSH round-trip — exactly
-  // matching how a bad --folder already short-circuits before any
-  // network call.
+  // --account, fails fast — before paying for an SSH round-trip *and*
+  // before the folder picker (if the workspace has subfolders and no
+  // --folder/--yes/env override) ever prompts the user. Ordering this
+  // ahead of folder resolution means a typo'd --account never makes
+  // someone click through an irrelevant interactive prompt first.
   const accounts = loadAccounts();
   const accountName = await resolveLaunchAccount(accounts, {
     accountFlag: opts.account,
@@ -277,6 +275,11 @@ export async function runLaunch(
   // itself via promptLaunchAccount. findAccount below cannot miss; there
   // is no accounts.length === 0 path that produces a non-null name.
   const account = accountName ? findAccount(accounts, accountName) : undefined;
+
+  const folder = await resolveLaunchFolder(workspaceLocal, {
+    folderFlag: opts.folder,
+    skipConfirm: opts.skipConfirm,
+  });
 
   await checkConnectivity(config.remote);
 

@@ -65,24 +65,33 @@ export function loadAccounts(path: string = DEFAULT_ACCOUNTS_PATH): Account[] {
  */
 export function saveAccounts(accounts: Account[], path: string = DEFAULT_ACCOUNTS_PATH): void {
   mkdirSync(dirname(path), { recursive: true });
+  // Same reasoning as the file's own chmod below, one level up: this
+  // directory holds a secrets file (accounts.yaml), so it's tightened to
+  // owner-only regardless of the process umask, not just the file inside it.
+  chmodSync(dirname(path), 0o700);
   writeFileSync(path, stringifyYaml({ accounts }), { mode: 0o600 });
   chmodSync(path, 0o600);
 }
 
 /**
- * Rejects a duplicate name outright rather than silently overwriting —
+ * Shared duplicate-name check for both addAccount and runAccountsAdd —
+ * rejects a duplicate name outright rather than silently overwriting —
  * overwriting a token by accident (e.g. a typo'd `accounts add work`
  * meaning to add a *different* account also called "work") would quietly
  * discard a still-valid long-lived token with no undo. `accounts remove
  * <name>` first is the explicit, deliberate path to replace one.
  */
-export function addAccount(name: string, token: string, path: string = DEFAULT_ACCOUNTS_PATH): void {
-  const accounts = loadAccounts(path);
+function assertNameAvailable(accounts: Account[], name: string): void {
   if (accounts.some((account) => account.name === name)) {
     throw new Error(
       `Account '${name}' already exists. Run 'accounts remove ${name}' first if you want to replace it.`
     );
   }
+}
+
+export function addAccount(name: string, token: string, path: string = DEFAULT_ACCOUNTS_PATH): void {
+  const accounts = loadAccounts(path);
+  assertNameAvailable(accounts, name);
   accounts.push({ name, token });
   saveAccounts(accounts, path);
 }
@@ -136,11 +145,7 @@ export function findAccount(accounts: Account[], name: string): Account | undefi
  */
 export async function runAccountsAdd(name: string, path: string = DEFAULT_ACCOUNTS_PATH): Promise<void> {
   const existing = loadAccounts(path);
-  if (existing.some((account) => account.name === name)) {
-    throw new Error(
-      `Account '${name}' already exists. Run 'accounts remove ${name}' first if you want to replace it.`
-    );
-  }
+  assertNameAvailable(existing, name);
 
   console.log(
     `\nRunning 'claude setup-token' — this opens its own browser-based login flow,\n` +
@@ -150,7 +155,27 @@ export async function runAccountsAdd(name: string, path: string = DEFAULT_ACCOUN
 
   await new Promise<void>((resolvePromise, reject) => {
     const child = spawn('claude', ['setup-token'], { stdio: 'inherit' });
-    child.on('error', reject);
+    // 'claude' being on PATH here is a genuinely separate prerequisite
+    // from the remote's own Claude Code install (which `setup` handles) —
+    // the README's own Prerequisites section only requires the CLI on the
+    // remote, not on the control machine. A missing local `claude` binary
+    // is a normal, expected configuration, not a bug, so it deserves the
+    // same actionable-hint treatment sync.ts's runMutagen gives a missing
+    // `mutagen` binary rather than surfacing a raw ENOENT stack trace.
+    child.on('error', (err) => {
+      const nodeErr = err as NodeJS.ErrnoException;
+      if (nodeErr.code === 'ENOENT') {
+        reject(
+          new Error(
+            "'claude' was not found on PATH on this machine. 'accounts add' needs the Claude Code CLI " +
+              "installed locally to run 'claude setup-token' — install it with " +
+              "'npm install -g @anthropic-ai/claude-code', then try again."
+          )
+        );
+        return;
+      }
+      reject(err);
+    });
     child.on('close', (code) => {
       if (code !== 0) {
         reject(new Error(`'claude setup-token' exited with code ${code}`));

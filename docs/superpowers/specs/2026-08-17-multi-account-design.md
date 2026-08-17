@@ -159,6 +159,14 @@ same `exportsAndCd` prefix that already sets `CLAUDE_CONFIG_DIR`, before
   making a real API call before every launch) — surfaces as a normal auth
   error from `claude` itself on the remote. Documented remedy: re-run
   `accounts add <name>` to mint a fresh token and overwrite the entry.
+  This remedy only takes effect on a **newly created** tmux session —
+  `buildInteractiveLaunchArgs` uses `tmux new-session -A -s <name>`, which
+  attaches to an already-live same-named session without re-running any
+  of its exports (including `CLAUDE_CODE_OAUTH_TOKEN`). If a session is
+  already live under that account's tmux name, it keeps using the stale
+  token until it's actually killed and relaunched — kill it first (e.g.
+  `tmux kill-session -t <name>` on the remote), then re-run `launch` so
+  the fresh token from the re-run `accounts add <name>` is picked up.
 - Two windows, different accounts, same project, edited concurrently:
   explicitly out of scope per the user's own framing — same class of risk
   `confirmNoConcurrentClaudeSession` already documents, not newly

@@ -3,6 +3,8 @@ import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { z } from 'zod';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline/promises';
 
 /**
  * Default location for accounts.yaml. Deliberately a *separate* file from
@@ -111,4 +113,65 @@ export function removeAccount(name: string, path: string = DEFAULT_ACCOUNTS_PATH
  */
 export function findAccount(accounts: Account[], name: string): Account | undefined {
   return accounts.find((account) => account.name === name);
+}
+
+/**
+ * `claude setup-token` is Anthropic's own documented mechanism for
+ * headless/CI authentication: it opens its own independent browser-based
+ * OAuth flow (does not read or disturb whatever account is currently
+ * logged into Claude Code via `claude login` on this Mac) and prints a
+ * long-lived token tied to whichever account you log into during that
+ * flow. stdio: 'inherit' is required, not optional — this is a genuine
+ * interactive flow (it opens a browser and waits on a callback), not a
+ * command with clean, parseable stdout; trying to capture and scrape its
+ * output programmatically would be fragile against any formatting change
+ * upstream. Prompting the user to paste the token afterward is the robust
+ * choice, matching how this same token is used manually today for CI
+ * secrets (e.g. GitHub Actions' CLAUDE_CODE_OAUTH_TOKEN docs).
+ *
+ * Checks for a duplicate name *before* spawning setup-token so a
+ * `accounts add <existing-name>` typo fails immediately instead of
+ * making the user complete a real OAuth login only to have the token
+ * discarded at the last step.
+ */
+export async function runAccountsAdd(name: string, path: string = DEFAULT_ACCOUNTS_PATH): Promise<void> {
+  const existing = loadAccounts(path);
+  if (existing.some((account) => account.name === name)) {
+    throw new Error(
+      `Account '${name}' already exists. Run 'accounts remove ${name}' first if you want to replace it.`
+    );
+  }
+
+  console.log(
+    `\nRunning 'claude setup-token' — this opens its own browser-based login flow,\n` +
+      `separate from whatever account is currently logged into Claude Code on this Mac.\n` +
+      `Log in as the account you want to register as '${name}', then copy the token it prints below.\n`
+  );
+
+  await new Promise<void>((resolvePromise, reject) => {
+    const child = spawn('claude', ['setup-token'], { stdio: 'inherit' });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code !== 0) {
+        reject(new Error(`'claude setup-token' exited with code ${code}`));
+        return;
+      }
+      resolvePromise();
+    });
+  });
+
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  let token: string;
+  try {
+    token = (await rl.question('\nPaste the token printed above: ')).trim();
+  } finally {
+    rl.close();
+  }
+
+  if (!token) {
+    throw new Error('No token entered — account not saved.');
+  }
+
+  addAccount(name, token, path);
+  console.log(`Saved account '${name}'.`);
 }

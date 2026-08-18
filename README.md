@@ -172,6 +172,80 @@ starts the `claude-home` sync session:
 claude-remote-sync setup
 ```
 
+## Multiple accounts
+
+If you have more than one Claude subscription, register each one once on
+the control machine:
+
+```bash
+claude-remote-sync accounts add work
+claude-remote-sync accounts add personal
+```
+
+`accounts add <name>` runs `claude setup-token` (Anthropic's own headless-auth
+flow — opens its own browser login, independent of whatever account is
+currently logged into Claude Code on this Mac) and saves the resulting
+long-lived token to `~/.config/claude-remote/accounts.yaml` (`chmod 600`,
+separate from `config.yaml`). This requires the Claude Code CLI (`claude`)
+to be installed and on `PATH` on **this control machine itself** — a
+separate prerequisite from the remote's own Claude Code install, which
+`setup` handles for you. If it's missing here, `accounts add` fails with an
+actionable error rather than proceeding.
+
+`claude-remote-sync accounts list` and `claude-remote-sync accounts remove <name>`
+manage the registered set.
+
+With 2+ accounts registered, `launch` prompts you to pick one each time
+(or pass `-a, --account <name>` to skip the prompt). With exactly 1
+account registered, it's used automatically. With none registered, nothing
+changes — `launch` falls back to whatever's logged into Claude Code
+normally.
+
+**Registering your first account changes tmux session naming.** Before any
+accounts are registered, sessions are named e.g. `claude-remote` or
+`claude-remote-<folder>`. The moment you register your very first account,
+`launch` auto-selects it (exactly 1 account = no prompt), so the session
+name gains an account suffix (e.g. `claude-remote-work`) — a *different*
+name than before. If you have an existing live session from before you
+registered any account, `launch` after registering won't reattach to it —
+it starts a new session under the new name, leaving the old one running,
+untracked by `claude-remote-sync status`/`monitor` (which only track the
+Mutagen sync sessions, not tmux sessions). Detach and note the old
+session's name, or kill it (`tmux kill-session -t <old-name>` on the
+remote), before or after switching.
+
+Every account shares the exact same `~/.claude` (memory, session history,
+settings) and workspace — there is no per-account directory split. What
+differs per account is only which identity authenticates the Claude Code
+process for that one `launch`, via `CLAUDE_CODE_OAUTH_TOKEN` set for that
+session alone. What's architecturally guaranteed: **per-process
+authentication is isolated** — that token lives only in the launching
+session's own process environment, never written to the shared
+`~/.claude/.credentials.json`, so neither session's *authentication* can
+be perturbed by the other. What's still open: whether other files inside
+the same shared `~/.claude` — in particular `~/.claude.json`, which this
+codebase's own `launch.ts` already documents as a "singleton" that doesn't
+merge on conflict but gets clobbered when written by two concurrent
+processes — could cause some other kind of cross-account confusion (e.g.
+a recorded identity field, if Claude Code writes one) unrelated to
+authentication. That risk predates and isn't specific to multi-account
+support, and hasn't been exercised end-to-end against two real concurrent
+accounts yet.
+
+Launching a different account into a folder that already has a live
+session starts a *new* tmux session rather than attaching into the
+existing one, so two accounts' Claude Code processes can run
+concurrently — but see the token-vs-`~/.claude.json` distinction above for
+what that concurrency guarantee does and doesn't cover.
+
+**Expired/revoked token:** run `accounts remove <name>`, then `accounts add <name>`
+to mint a fresh token. This only takes effect on a **newly created** session —
+`launch` attaches to an already-live same-named tmux session (`tmux
+new-session -A`) without re-running any of its exports, so a live session
+keeps using its stale token until it's actually killed and relaunched.
+Kill it first (e.g. `tmux kill-session -t <name>` on the remote), then
+relaunch.
+
 ## Daily use
 
 ```bash

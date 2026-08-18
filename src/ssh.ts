@@ -145,17 +145,58 @@ export function buildInteractiveLaunchArgs(
     tmuxSessionName: string;
     autoStartClaude: boolean;
     claudeArgs: string[];
+    // When set, launch.ts's runLaunch passes the selected account's
+    // long-lived token here (see accounts.ts / the design spec's "Core
+    // mechanism" section). Exporting CLAUDE_CODE_OAUTH_TOKEN makes Claude
+    // Code authenticate with this token instead of reading the synced
+    // ~/.claude/.credentials.json — deliberately: that file is shared by
+    // every window via the always-on claude-home Mutagen session, so two
+    // windows selecting different accounts must never write to it.
+    // Undefined (the 0-registered-accounts fallback) reproduces today's
+    // exact behavior: no export, Claude Code falls back to whatever's in
+    // the synced .credentials.json.
+    claudeCodeOauthToken?: string;
   }
 ): string[] {
+  // Appended (not a separate `export` statement chained differently) so
+  // it lands inside the same `&&`-joined prefix as CLAUDE_CONFIG_DIR,
+  // ahead of `claude` starting — order matters only in that it must
+  // happen before `claude` runs, same requirement CLAUDE_CONFIG_DIR
+  // already has.
+  const oauthTokenExport = opts.claudeCodeOauthToken
+    ? ` && export CLAUDE_CODE_OAUTH_TOKEN=${shellQuote(opts.claudeCodeOauthToken)}`
+    : '';
+
   const exportsAndCd =
     `cd ${shellQuote(opts.workspaceRemotePath)} && ` +
-    `export CLAUDE_CONFIG_DIR=${shellQuote(opts.claudeConfigDir)}`;
+    `export CLAUDE_CONFIG_DIR=${shellQuote(opts.claudeConfigDir)}${oauthTokenExport}`;
 
   const innerCommand = opts.autoStartClaude
     ? withNvmInit(`${exportsAndCd} && claude ${opts.claudeArgs.map(shellQuote).join(' ')}`)
     : `${exportsAndCd} && exec $SHELL`;
 
-  const tmuxCommand = `tmux new-session -A -s ${shellQuote(opts.tmuxSessionName)} ${shellQuote(innerCommand)}`;
+  // Makes the tmux session name (which already encodes folder + selected
+  // account, see launch.ts's tmuxSessionName) permanently visible in two
+  // places: tmux's own status bar, and the outer terminal's tab/window
+  // title (iTerm, Terminal.app, etc. all honor this). Deliberately uses
+  // `#S` (tmux's own session-name format variable) rather than `#T`
+  // (the pane's own title) in set-titles-string: `#T` is whatever the
+  // *program running inside the pane* last set via its own OSC escape
+  // sequence, and Claude Code is expected to overwrite that with its own
+  // status text — `#S` is controlled by tmux itself and nothing running
+  // inside the pane can override it, so this is the only way to make
+  // "which account is this window on" survive Claude Code's own title
+  // changes. These are global (`-g`) tmux server options, not tied to
+  // this one session, so re-running launch just re-applies the same
+  // values — harmless, and it also covers sessions with no account
+  // selected (still shows the folder-derived session name).
+  const tmuxCommand =
+    `tmux set-option -g status on \\; ` +
+    `set-option -g status-left ${shellQuote('#S ')} \\; ` +
+    `set-option -g status-left-length 60 \\; ` +
+    `set-option -g set-titles on \\; ` +
+    `set-option -g set-titles-string ${shellQuote('#S')} \\; ` +
+    `new-session -A -s ${shellQuote(opts.tmuxSessionName)} ${shellQuote(innerCommand)}`;
 
   return ['-t', ...buildSshBaseArgs(remote), tmuxCommand];
 }
